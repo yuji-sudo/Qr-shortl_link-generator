@@ -1,0 +1,48 @@
+ابنِ مشروع ويب كامل قابل للتشغيل على Replit يوفّر خدمة "QR + shortlink" مع بوابة دفع PayPal. المطلوب توليد ملفّات جاهزة للعمل (package.json, index.js, /public/index.html, /public/app.js, /routes/paypal.js, /db.js, /views/*.html أو templates بسيطة) بحيث يمكن فتح الـ repl وتشغيله مباشرة.
+
+المواصفات التفصيلية:
+
+1) تكنولوجيا:
+  - Node.js + Express.
+  - قاعدة بيانات SQLite (استخدم better-sqlite3 أو sqlite3).
+  - توليد QR باستخدام مكتبة qrcode.
+  - حماية بسيطة: express-rate-limit + express-session.
+  - تكامل PayPal عبر Orders API (server-side create + capture). @*ضع نقاط PayPal كـ ENV vars*: PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, BASE_URL, SESSION_SECRET.
+
+2) Endpoints أساسية:
+  - GET /            -> صفحة واجهة المستخدم (صندوق نص + زر "إنشاء QR + Shortlink").
+  - POST /api/create -> يقبل { text }، يتحقق من الحصة (quota) للمستخدم/IP، يولّد short code فريد، يحفظ record في DB: { code, text, qr_png_buffer_path, owner(optional), clicks, created_at } ويُرجع JSON { shortUrl, qrImageUrl }.
+  - GET /r/:code     -> يعرض/يوجه الزائر إلى النص الأصلي أو يُحمّل الصورة أو يُعيد توجيه (حسب نوع). يزيد عدّاد النقرات في DB.
+  - GET /api/qr/:code -> يُرجع صورة PNG مباشرة (Content-Type=image/png).
+  - POST /api/paypal/create-order -> ينشئ PayPal order عبر REST (server-side) ويُرجع orderID.
+  - POST /api/paypal/capture-order -> يستقبل orderID بعد إتمام الدفع على الكلاينت، يلتقط الدفع (capture) من PayPal عبر الخادم ثم يُحدّث حصة المستخدم في DB ويُرجع حالة النجاح.
+  - (اختياري) GET /dashboard/:owner -> إحصاءات ومعدل الاستعمال وزر "download CSV".
+
+3) واجهة المستخدم (public/index.html + app.js):
+  - حقل إدخال نص، زر "إنشاء QR + Shortlink" (ينادي POST /api/create).
+  - بعد الإنشاء يظهر: صورة QR (عن طريق /api/qr/:code) + زر "تحميل PNG" (تنزيل الصورة) + حقل لنسخ short link + زر "مشاركة".
+  - إذا تجاوز المستخدم الحصة، يُعرض زر "ترقية" الذي يحمّل PayPal JS SDK ويستدعي POST /api/paypal/create-order ثم يستخدم window.paypal.Buttons({ createOrder: ..., onApprove: ...}) لإتمام الدفع. @*تأكد من تحميل SDK مع ?client-id=PAYPAL_CLIENT_ID*.
+
+4) الدفع:
+  - @*مهم جداً:* لا تضع مفتاح client_secret على الكلاينت. استخدمه فقط في الخادم لعمل token واستدعاء PayPal Orders API. بعد Capture، عامل الخادم يعالج النتيجة ويمنح الحصة.
+  - ضع أمثلة واضحة لكيفية ضبط بيئة Replit (Secrets) لِـ PAYPAL_CLIENT_ID و PAYPAL_CLIENT_SECRET و BASE_URL (مثلاً https://your-repl-name.username.repl.co).
+
+5) الأمان والموثوقية البسيطة:
+  - استخدم express-rate-limit على /api/create لفرض الحصص الابتدائية (مثلاً 100 طلب/ساعة كحدّ عام، و5 عمليات/يوم لكل IP مجاناً).
+  - احفظ الجلسات في الذاكرة أو ملف (session secret من ENV).
+  - تحقق من مدخلات المستخدم (طول النص، منع HTML/JS injection عند عرض النص).
+
+6) ملفات جاهزة:
+  - package.json يحتوي سكريبت start: node index.js
+  - index.js يُشغل Express، يربط routes، يهيئ DB إذا لم تكن موجودة.
+  - db.js: تهيئة SQLite مع وظائف: createTables(), getQuotaForIP(ip), incrementUsage(ip), grantCreditsForUser(userId, credits).
+  - routes/paypal.js: وظائف createOrder() و captureOrder() مع توثيق مكوّنات PayPal (calls to /v2/checkout/orders).
+  - public/app.js: تفاعل AJAX + PayPal Buttons integration.
+  - Readme بسيط يشرح كيف تضع Secrets على Replit: PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, SESSION_SECRET, BASE_URL.
+
+7) تعليمات تشغيل بعد توليد المشروع:
+  - على Replit: ضع Secrets (Environment variables) المذكورة أعلاه.
+  - شغّل Repl — يجب أن يعمل على منفذ Replit الافتراضي.
+  - اختبر إنشاء QR، تحميل PNG، ومحاكاة الدفع في بيئة Sandbox (PayPal sandbox credentials) قبل النقل إلى production.
+
+أعطِ الكود كاملاً مع تعليقات (Arabic comments ممكنة) وملف README يشرح كيفية إعداد PayPal Sandbox وبدء Repl. اجعل المشروع بسيطاً ومباشراً، قابل للتشغيل فوراً بعد وضع المفاتيح في Secrets.
